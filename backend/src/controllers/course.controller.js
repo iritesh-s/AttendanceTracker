@@ -111,6 +111,29 @@ const createCourse = asyncHandler(async (req,res) => {
         .json(new ApiResponse(200, createdCourse, "Course added successfully!"));
 })
 
+const getCourses = asyncHandler(async (req,res) => {
+    const {semesterId} = req.params;
+    
+    const courses = await Course.find({
+        user: req.user._id,
+        semester: semesterId
+    })
+
+    if(courses.length == 0 ){
+            return res.status(200).json(
+                new ApiResponse(200, {
+    
+            },"No courses found. Add a Course!")
+            )
+        }
+    
+        return res.status(200).json(
+                new ApiResponse(200, {
+                    courses
+            },"All Courses fetched successfully!")
+            )
+})
 export{
-    createCourse
+    createCourse,
+    getCourses
 }

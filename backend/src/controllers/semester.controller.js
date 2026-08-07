@@ -184,9 +184,29 @@ const updateSemesterCalendar = asyncHandler(async (req, res) => {
     );
 });
 
+const getAllSemesters = asyncHandler(async(req,res) => {
+    const userId = req.user?._id;
 
+    const semesters = await Semester.find(
+        {user: userId}
+    )
+    if(semesters.length == 0 ){
+        return res.status(200).json(
+            new ApiResponse(200, {
+
+        },"No semesters found. Create one in Settings first!")
+        )
+    }
+
+    return res.status(200).json(
+            new ApiResponse(200, {
+                semesters
+        },"All Semesters fetched successfully!")
+        )
+})
 export{
         createSemester,
         deleteSemester,
-        updateSemesterCalendar
+        updateSemesterCalendar,
+        getAllSemesters
     }

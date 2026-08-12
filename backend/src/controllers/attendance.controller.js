@@ -95,25 +95,24 @@ const getAttendanceStatus = asyncHandler(async (req,res) => {
 })
 
 
-const getSemesterDashboard = asyncHandler(async (req,res) => {
-    const  {semesterNumber} = req.params;
+const getSemesterDashboard = asyncHandler(async (req, res) => {
+    const { semesterNumber } = req.params;
 
     const semNum = Number(semesterNumber);
-    if (!Number.isInteger(semNum) || semNum < 1 || semNum > 8){
-        throw new ApiError(400, "The semester number should be a whole number from 1 to 8.")
+    if (!Number.isInteger(semNum) || semNum < 1 || semNum > 8) {
+        throw new ApiError(400, "The semester number should be a whole number from 1 to 8.");
     }
 
     const semester = await Semester.findOne({
         user: req.user?._id,
         semesterNumber: semNum
-    })
-    if(!semester){
-        throw new ApiError(404, 'There is no such semester registered.')
+    });
+    
+    if (!semester) {
+        throw new ApiError(404, 'There is no such semester registered.');
     }
 
-    const courses = await Course.find({
-        semester: semester._id
-    })
+    const courses = await Course.find({ semester: semester._id });
     if (!courses || courses.length === 0) {
         return res.status(200).json(
             new ApiResponse(200, {
@@ -125,7 +124,6 @@ const getSemesterDashboard = asyncHandler(async (req,res) => {
         );
     }
 
-    // Prepare time boundaries & skip dates (same as before)
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -148,47 +146,49 @@ const getSemesterDashboard = asyncHandler(async (req,res) => {
         });
     }
 
-    // Track semester-wide global totals
     let globalConducted = 0;
     let globalPresent = 0;
 
-    // 4. Run calculation engine for all courses IN PARALLEL
     const courseSummaries = await Promise.all(
         courses.map(async (course) => {
-            // Run helper function
-            const {
-                totalExpectedClasses,
-                totalCancelledClasses,
-                totalAbsentClasses,
-                totalAbsentExtraClasses,
-                totalPresentExtraClasses
-            } = await calculateActualTotalClasses(startDate, today, exams, holidays, course.schedule, course);
-
-            // Conducted & Present per course
-            const conducted = 
-                totalExpectedClasses.grandTotal - 
-                totalCancelledClasses.grandTotal + 
-                totalAbsentExtraClasses.grandTotal + 
-                totalPresentExtraClasses.grandTotal;
-
-            const present = 
-                conducted - 
-                totalAbsentClasses.grandTotal - 
-                totalAbsentExtraClasses.grandTotal;
-
-            const absent = totalAbsentClasses.grandTotal + totalAbsentExtraClasses.grandTotal;
-
-            // Compute course percentage
+            let conducted = 0;
+            let present = 0;
+            let absent = 0;
             let coursePercentage = 0;
-            if (conducted > 0) {
-                coursePercentage = Number(((present / conducted) * 100).toFixed(2));
+
+            // BUG FIX: Only calculate conducted classes if the semester has actually started
+            if (startDate <= today) {
+                const effectiveEnd = today < new Date(semester.endingDate) ? today : new Date(semester.endingDate);
+
+                const {
+                    totalExpectedClasses,
+                    totalCancelledClasses,
+                    totalAbsentClasses,
+                    totalAbsentExtraClasses,
+                    totalPresentExtraClasses
+                } = await calculateActualTotalClasses(startDate, effectiveEnd, exams, holidays, course.schedule, course);
+
+                conducted = 
+                    totalExpectedClasses.grandTotal - 
+                    totalCancelledClasses.grandTotal + 
+                    totalAbsentExtraClasses.grandTotal + 
+                    totalPresentExtraClasses.grandTotal;
+
+                present = 
+                    conducted - 
+                    totalAbsentClasses.grandTotal - 
+                    totalAbsentExtraClasses.grandTotal;
+
+                absent = totalAbsentClasses.grandTotal + totalAbsentExtraClasses.grandTotal;
+
+                if (conducted > 0) {
+                    coursePercentage = Number(((present / conducted) * 100).toFixed(2));
+                }
             }
 
-            // Accumulate global totals for the overall semester percentage
             globalConducted += conducted;
             globalPresent += present;
 
-            // RETURN LIGHTWEIGHT SUMMARY ONLY (No weekwise/classesByDay data)
             return {
                 courseId: course._id,
                 courseCode: course.courseCode,
@@ -197,18 +197,16 @@ const getSemesterDashboard = asyncHandler(async (req,res) => {
                 conducted,
                 present,
                 absent,
-                isAtRisk: coursePercentage < 75 //!you can place a custom target here: Quick flag for UI warnings
+                isAtRisk: coursePercentage < 75
             };
         })
     );
 
-    // 5. Calculate Overall Semester Percentage
     let overallPercentage = 0;
     if (globalConducted > 0) {
         overallPercentage = Number(((globalPresent / globalConducted) * 100).toFixed(2));
     }
 
-    // 6. Return response
     return res.status(200).json(
         new ApiResponse(200, {
             semesterNumber: semNum,
@@ -222,7 +220,7 @@ const getSemesterDashboard = asyncHandler(async (req,res) => {
             courses: courseSummaries
         }, "Semester dashboard fetched successfully.")
     );
-})
+});
 
 const getAttendancePrediction = asyncHandler(async (req, res) => {
     const { semesterNumber, courseCode } = req.params;
@@ -278,78 +276,205 @@ const getAttendancePrediction = asyncHandler(async (req, res) => {
 const getTodaysSchedule = asyncHandler(async (req, res) => {
     const userId = req.user._id;
 
-    // 1. Setup Today's Date and Day Name
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // 1. Setup Today's Date Range (Start & End of Day)
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+
+    const endOfDay = new Date();
+    endOfDay.setHours(23, 59, 59, 999);
 
     const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    const todayName = dayNames[today.getDay()]; 
+    const todayName = dayNames[startOfDay.getDay()]; 
 
-    // 2. TODO: Find the Active Semester
+    // 2. Find Active Semester
     const activeSemester = await Semester.findOne({
         user: userId,
-        startingDate: { $lte: today }, // Changed [ ] to { }
-        endingDate: { $gte: today }    // Changed [ ] to { }
+        startingDate: { $lte: endOfDay },
+        endingDate: { $gte: startOfDay }
     });
     
     if (!activeSemester) {
-        return res.status(200).json(new ApiResponse(200, [], "No active semester found for today."));
+        return res.status(200).json(new ApiResponse(200, {
+            date: startOfDay,
+            day: todayName,
+            classes: []
+        }, "No active semester found for today."));
     }
 
-    // 3. TODO: Find Today's Courses
-    // Write a query to find all courses for this active semester 
-    // where the 'schedule.day' matches 'todayName'.
+    // 3. Fetch regular scheduled courses for today
     const todaysCourses = await Course.find({ 
         semester: activeSemester._id,
         user: userId,
         'schedule.day': todayName
     });
 
+    // 4. Fetch ALL logs for today in a single query (solves N+1 problem)
+    const todaysLogs = await AttendanceLog.find({
+        user: userId,
+        date: { $gte: startOfDay, $lte: endOfDay }
+    });
 
-    if (todaysCourses.length === 0) {
-        return res.status(200).json(new ApiResponse(200, [], "No classes scheduled for today."));
-    }
+    const todaysSchedule = [];
+    const processedLogIds = new Set();
 
-    // 4. TODO: Map the classes and attach log status
-    // A course might have 2 classes on the same day (e.g., Slot I and LAB).
-    // We need to extract each slot, then check if an AttendanceLog exists for it today.
-    
-    let todaysSchedule = [];
-
+    // 5. Process regularly scheduled classes
     for (const course of todaysCourses) {
-        // Filter the course schedule array to only get today's slots
         const todaysSlots = course.schedule.filter(s => s.day === todayName);
 
         for (const slot of todaysSlots) {
-            
-            // TODO: Write a query to find if an AttendanceLog exists for:
-            // This course, this user, today's date, and this specific slot.slot
-            
-               const existingLog = await AttendanceLog.findOne({
-                user: userId,
-                course: course._id,
-                date: today,
-                slot:slot.slot
-                });
-            
+            const existingLog = todaysLogs.find(
+                log => log.course.toString() === course._id.toString() && log.slot === slot.slot
+            );
+
+            if (existingLog) {
+                processedLogIds.add(existingLog._id.toString());
+            }
 
             todaysSchedule.push({
                 courseId: course._id,
                 courseCode: course.courseCode,
                 courseName: course.courseName,
                 slot: slot.slot,
-                status: existingLog ? existingLog.type : "Present", 
-                logId: existingLog ? existingLog._id : null // Useful for the frontend delete button
+                status: existingLog ? existingLog.type : "Not Marked", 
+                logId: existingLog ? existingLog._id : null
             });
+        }
+    }
+
+    // 6. Process Extra Classes (logs present today that were NOT in the regular schedule)
+    const extraLogs = todaysLogs.filter(
+        log => !processedLogIds.has(log._id.toString()) && log.type !== 'Class_Cancelled'
+    );
+
+    if (extraLogs.length > 0) {
+        // Fetch details for all extra courses in one bulk query
+        const extraCourseIds = [...new Set(extraLogs.map(log => log.course))];
+        const extraCourses = await Course.find({ _id: { $in: extraCourseIds } });
+        const courseMap = new Map(extraCourses.map(c => [c._id.toString(), c]));
+
+        for (const log of extraLogs) {
+            const course = courseMap.get(log.course.toString());
+            if (course) {
+                todaysSchedule.push({
+                    courseId: course._id,
+                    courseCode: course.courseCode,
+                    courseName: course.courseName,
+                    slot: log.slot,
+                    status: log.type, 
+                    logId: log._id,
+                    isExtra: true
+                });
+            }
         }
     }
 
     return res.status(200).json(
         new ApiResponse(200, {
-            date: today,
+            date: startOfDay,
             day: todayName,
             classes: todaysSchedule
         }, "Today's schedule fetched successfully.")
+    );
+});
+const getDateSchedule = asyncHandler(async (req, res) => {
+    const userId = req.user._id;
+    const date = req.params.date.replace(/['"]+/g, '');
+
+    // 1. Setup Today's Date Range in UTC (Fixed)
+    const startOfDay = new Date(`${date}T00:00:00.000Z`);
+    const endOfDay = new Date(`${date}T23:59:59.999Z`);
+
+    const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    // Use getUTCDay() to match the UTC date string strictly
+    const todayName = dayNames[startOfDay.getUTCDay()]; 
+
+    // 2. Find Active Semester
+    const activeSemester = await Semester.findOne({
+        user: userId,
+        startingDate: { $lte: endOfDay },
+        endingDate: { $gte: startOfDay }
+    });
+    
+    if (!activeSemester) {
+        return res.status(200).json(new ApiResponse(200, {
+            date: startOfDay,
+            day: todayName,
+            classes: []
+        }, "No active semester found for today."));
+    }
+
+    // 3. Fetch regular scheduled courses for today
+    const todaysCourses = await Course.find({ 
+        semester: activeSemester._id,
+        user: userId,
+        'schedule.day': todayName
+    });
+
+    // 4. Fetch ALL logs for today in a single query
+    const todaysLogs = await AttendanceLog.find({
+        user: userId,
+        date: { $gte: startOfDay, $lte: endOfDay }
+    });
+
+    const todaysSchedule = [];
+    const processedLogIds = new Set();
+
+    // 5. Process regularly scheduled classes
+    for (const course of todaysCourses) {
+        const todaysSlots = course.schedule.filter(s => s.day === todayName);
+
+        for (const slot of todaysSlots) {
+            const existingLog = todaysLogs.find(
+                log => log.course.toString() === course._id.toString() && log.slot === slot.slot
+            );
+
+            if (existingLog) {
+                processedLogIds.add(existingLog._id.toString());
+            }
+
+            todaysSchedule.push({
+                courseId: course._id,
+                courseCode: course.courseCode,
+                courseName: course.courseName,
+                slot: slot.slot,
+                status: existingLog ? existingLog.type : "Not_Marked", 
+                logId: existingLog ? existingLog._id : null
+            });
+        }
+    }
+
+    // 6. Process Extra Classes
+    const extraLogs = todaysLogs.filter(
+        log => !processedLogIds.has(log._id.toString()) && log.type !== 'Class_Cancelled'
+    );
+
+    if (extraLogs.length > 0) {
+        const extraCourseIds = [...new Set(extraLogs.map(log => log.course))];
+        const extraCourses = await Course.find({ _id: { $in: extraCourseIds } });
+        const courseMap = new Map(extraCourses.map(c => [c._id.toString(), c]));
+
+        for (const log of extraLogs) {
+            const course = courseMap.get(log.course.toString());
+            if (course) {
+                todaysSchedule.push({
+                    courseId: course._id,
+                    courseCode: course.courseCode,
+                    courseName: course.courseName,
+                    slot: log.slot,
+                    status: log.type, 
+                    logId: log._id,
+                    isExtra: true
+                });
+            }
+        }
+    }
+
+    return res.status(200).json(
+        new ApiResponse(200, {
+            date: startOfDay,
+            day: todayName,
+            classes: todaysSchedule
+        }, "The date's schedule fetched successfully.")
     );
 });
 
@@ -357,5 +482,6 @@ export {
     getAttendanceStatus,
     getSemesterDashboard,
     getAttendancePrediction,
-    getTodaysSchedule
+    getTodaysSchedule,
+    getDateSchedule
 }

@@ -5,10 +5,9 @@ import Layout from './components/Layout';
 import Login from './pages/Login';
 import Settings from './pages/Settings';
 import Courses from './pages/Courses';
-
+import Dashboard from './pages/Dashboard';
+import SemesterCalendarPage from './pages/SemesterCalanderPage';
 // Temporary placeholder pages
-const Dashboard = () => <h1 className="text-2xl font-bold">Dashboard</h1>;
-const Calendar = () => <h1 className="text-2xl font-bold">Interactive Calendar</h1>;
 
 function App() {
     return (
@@ -22,7 +21,7 @@ function App() {
                     <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
                         <Route path="/dashboard" element={<Dashboard />} />
                         <Route path="/courses" element={<Courses />} />
-                        <Route path="/calendar" element={<Calendar />} />
+                        <Route path="/calendar" element={<SemesterCalendarPage />} />
                         <Route path="/settings" element={<Settings />} />
                     </Route>
 

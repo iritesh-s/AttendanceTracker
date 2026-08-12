@@ -204,9 +204,61 @@ const getAllSemesters = asyncHandler(async(req,res) => {
         },"All Semesters fetched successfully!")
         )
 })
+
+const getCurrentSemester = asyncHandler(async (req, res) => {
+    const userId = req.user._id;
+    const today = new Date();
+    today.setHours(0,0,0,0);
+
+    const semester = await Semester.findOne({
+        user: userId,
+        startingDate: {$lte: today},
+        endingDate: {$gte: today}
+    })
+
+    if(!semester){
+        return res.status(200).json(
+           new ApiResponse(200, {semester},
+            'There is no semester that is currently active.')
+        )
+    }
+
+    return res.status(200).json(
+        new ApiResponse(200,{semester},
+            'Current semester fetched successfully!'
+        )
+    )
+})
+const getSemester = asyncHandler(async (req, res) => {
+    const userId = req.user._id;
+    const date = req.params.date.replace(/['"]+/g, '');
+
+    const today = new Date(`${date}T00:00:00.000Z`);
+
+    const semester = await Semester.findOne({
+        user: userId,
+        startingDate: {$lte: today},
+        endingDate: {$gte: today}
+    })
+
+    if(!semester){
+        return res.status(200).json(
+           new ApiResponse(200, {semester},
+            'There is no semester that is currently active.')
+        )
+    }
+
+    return res.status(200).json(
+        new ApiResponse(200,{semester},
+            'Semester fetched successfully!'
+        )
+    )
+})
 export{
         createSemester,
         deleteSemester,
         updateSemesterCalendar,
-        getAllSemesters
+        getAllSemesters,
+        getCurrentSemester,
+        getSemester
     }

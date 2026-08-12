@@ -1,14 +1,19 @@
 import { calculateActualTotalClasses } from "./classesCounter.js";
 
-// Accepts conducted, present, and target (e.g., targetPercentage = 75)
 export async function calculateBunkOrTarget(targetPercentage = 75, semester, course) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    
-    const tomorrow = new Date()
+
+    const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     tomorrow.setHours(0, 0, 0, 0);
-    
+
+    const semStart = new Date(semester.startingDate);
+    semStart.setHours(0, 0, 0, 0);
+
+    const semEnd = new Date(semester.endingDate);
+    semEnd.setHours(0, 0, 0, 0);
+
     const holidays = (semester.holidays || []).map(h => h.date);
 
     const exams = [];
@@ -25,105 +30,93 @@ export async function calculateBunkOrTarget(targetPercentage = 75, semester, cou
         });
     }
 
-    const parts = [{start: semester.startingDate, end:today}, {start: tomorrow, end: semester.endingDate}]
-    const summaries = await Promise.all(
-        parts.map(async(part) => {
+    let conducted = 0;
+    let present = 0;
+    let absent = 0;
 
-            const {
-                            totalExpectedClasses,
-                            totalCancelledClasses,
-                            totalAbsentClasses,
-                            totalAbsentExtraClasses,
-                            totalPresentExtraClasses
-                        } = await calculateActualTotalClasses(part.start, part.end, exams, holidays, course.schedule, course);
-            
-                        // Conducted & Present per course
-                        const conducted = 
-                            totalExpectedClasses.grandTotal - 
-                            totalCancelledClasses.grandTotal + 
-                            totalAbsentExtraClasses.grandTotal + 
-                            totalPresentExtraClasses.grandTotal;
-            
-                        const present = 
-                            conducted - 
-                            totalAbsentClasses.grandTotal - 
-                            totalAbsentExtraClasses.grandTotal;
-            
-                        const absent = totalAbsentClasses.grandTotal + totalAbsentExtraClasses.grandTotal;
-            
-            
-                        // RETURN LIGHTWEIGHT SUMMARY ONLY (No weekwise/classesByDay data)
-                        return {
-                            conducted,
-                            present,
-                            absent,
-                        };
-        })
-    )
-    
-    const conducted = summaries[0].conducted
-    const present = summaries[0].present
-    const absent = summaries[0].absent
-    const remainingClasses = summaries[1].conducted
+    // 1. Calculate Past/Current Conducted Classes (Only if semester started)
+    if (semStart <= today) {
+        const effectiveEnd = today < semEnd ? today : semEnd;
+        const pastSummary = await calculateActualTotalClasses(semStart, effectiveEnd, exams, holidays, course.schedule, course);
 
-    // 1. Edge Case Check: What if conducted === 0?
+        conducted = 
+            pastSummary.totalExpectedClasses.grandTotal - 
+            pastSummary.totalCancelledClasses.grandTotal + 
+            pastSummary.totalAbsentExtraClasses.grandTotal + 
+            pastSummary.totalPresentExtraClasses.grandTotal;
+
+        present = 
+            conducted - 
+            pastSummary.totalAbsentClasses.grandTotal - 
+            pastSummary.totalAbsentExtraClasses.grandTotal;
+
+        absent = pastSummary.totalAbsentClasses.grandTotal + pastSummary.totalAbsentExtraClasses.grandTotal;
+    }
+
+    // 2. Calculate Future/Remaining Classes
+    let remainingClasses = 0;
+    // Future range starts from tomorrow OR semester start date (whichever is later)
+    const futureStart = tomorrow > semStart ? tomorrow : semStart;
+
+    if (futureStart <= semEnd) {
+        const futureSummary = await calculateActualTotalClasses(futureStart, semEnd, exams, holidays, course.schedule, course);
+        remainingClasses = futureSummary.totalExpectedClasses.grandTotal - futureSummary.totalCancelledClasses.grandTotal;
+    }
+
+    const targetDecimal = targetPercentage / 100;
+
+    // 3. Edge Case: Semester hasn't started or 0 classes conducted yet
     if (conducted === 0) {
         return {
             status: "NO_DATA",
             message: "No classes conducted yet.",
-            content:{
-                classesToBunk: Math.floor(targetDecimal*remainingClasses),
+            content: {
+                classesToBunk: Math.floor((1 - targetDecimal) * remainingClasses)
             }
         };
     }
 
     const currentPercentage = (present / conducted) * 100;
-    const targetDecimal = targetPercentage / 100;
 
-    // 2. Handle Edge Case: What if targetPercentage is 100%?
-    if(targetDecimal == 1){
-        if(currentPercentage === 100){
+    // 4. Handle 100% Target
+    if (targetDecimal === 1) {
+        if (currentPercentage === 100) {
             return {
-            status: "ON_TARGET",
-            message: "Perfect attendance maintained.",
+                status: "ON_TARGET",
+                message: "Perfect attendance maintained."
             };
-        }else{
+        } else {
             return {
-            status: "BELOW_TARGET",
-            message: "You cannot achieve your goal.",
+                status: "BELOW_TARGET",
+                message: "You cannot achieve your goal."
             };
         }
     }
 
-
-    // 3. Scenario A: Student is AT OR ABOVE target percentage
+    // 5. Scenario A: Student is AT OR ABOVE target percentage
     if (currentPercentage >= targetPercentage) {
-        // TODO: Write the formula for safe missable classes using Math.floor()
-        const safeContinousMisses = Math.floor(((100*present) - (targetPercentage*conducted))/targetPercentage);
-        const safeMisses  = Math.floor(((100-targetPercentage)/100)*(conducted+remainingClasses) - absent);
-        // const safeMisses = ...
+        const safeContinuousMisses = Math.floor(((100 * present) - (targetPercentage * conducted)) / targetPercentage);
+        const safeMisses = Math.floor(((100 - targetPercentage) / 100) * (conducted + remainingClasses) - absent);
 
         return {
             status: "ON_TRACK",
             currentPercentage: Number(currentPercentage.toFixed(2)),
             content: { 
-                continousClassesToBunk: safeContinousMisses,
-                totalBunkClassesRemaining: safeMisses
+                continousClassesToBunk: Math.max(0, safeContinuousMisses),
+                totalBunkClassesRemaining: Math.max(0, safeMisses)
             }
         };
     } 
 
-    // 4. Scenario B: Student is BELOW target percentage
+    // 6. Scenario B: Student is BELOW target percentage
     else {
-        // TODO: Write the formula for required attended classes using Math.ceil()
-        // const requiredAttends = ...
-        const toAttendContinous = Math.ceil(((targetPercentage*conducted) - (100*present))/(100-targetPercentage));
+        const toAttendContinuous = Math.ceil(((targetPercentage * conducted) - (100 * present)) / (100 - targetPercentage));
 
-        if (toAttendContinous > remainingClasses) {
+        if (toAttendContinuous > remainingClasses) {
             return {
                 status: "UNACHIEVABLE",
                 currentPercentage: Number(currentPercentage.toFixed(2)),
-                message: `You need ${toAttendContinous} classes to hit ${targetPercentage}%, but only ${remainingClasses} are left.`
+                message: `You need ${toAttendContinuous} classes to hit ${targetPercentage}%, but only ${remainingClasses} are left.`
             };
         }
 
@@ -133,7 +126,7 @@ export async function calculateBunkOrTarget(targetPercentage = 75, semester, cou
             currentPercentage: Number(currentPercentage.toFixed(2)),
             content: {
                 totalBunkClassesRemaining: safeMisses,
-                continousClassesToAttend: toAttendContinous
+                continousClassesToAttend: toAttendContinuous
             }
         };
     }

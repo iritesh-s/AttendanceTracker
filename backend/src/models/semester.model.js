@@ -12,7 +12,6 @@ const semesterSchema = Schema({
     startingDate: { type: Date, required: true },
     endingDate: { type: Date, required: true },
     holidays: [{
-        event: { type: String, enum: ['Festival', 'Sunday', 'Saturday'], required: true },
         name: { type: String, required: true },
         date: { type: Date, required: true }
     }],

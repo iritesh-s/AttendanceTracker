@@ -1,31 +1,35 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom'; // Import useNavigate for routing
 import api from '../api/axios';
 
 const Courses = () => {
+    const navigate = useNavigate(); // Initialize navigation
+
     const [semesters, setSemesters] = useState([]);
     const [selectedSemester, setSelectedSemester] = useState(null);
     const [courses, setCourses] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
-    // Form states for adding a course matching your exact schema payload
+    // Form states for adding a course
     const [showModal, setShowModal] = useState(false);
     const [courseCode, setCourseCode] = useState('');
     const [courseName, setCourseName] = useState('');
     const [faculty, setFaculty] = useState('');
     const [credits, setCredits] = useState('');
 
-        // Add these with your other states
     const [scheduleList, setScheduleList] = useState([]);
     const [day, setDay] = useState('Monday');
     const [slot, setSlot] = useState('');
 
-    // 1. Fetch all semesters on mount (limited to max 8)
+    // State for delete confirmation
+    const [showDeleteModal, setShowDeleteModal] = useState(false);
+    const [courseToDelete, setCourseToDelete] = useState(null);
+
     useEffect(() => {
         fetchSemesters();
     }, []);
 
-    // 2. Fetch courses whenever a semester is selected
     useEffect(() => {
         if (selectedSemester) {
             fetchCoursesForSemester(selectedSemester._id);
@@ -34,8 +38,7 @@ const Courses = () => {
 
     const fetchSemesters = async () => {
         try {
-            const response = await api.get('/semester/getAll'); // Adjust if your route differs
-            // Take a maximum of 8 semesters
+            const response = await api.get('/semester/getAll');
             const semestersArray = response.data.data?.semesters || response.data.data || [];
             setSemesters(semestersArray.slice(0, 8));
         } catch (err) {
@@ -45,8 +48,6 @@ const Courses = () => {
 
     const fetchCoursesForSemester = async (semId) => {
         try {
-            // Assuming your backend can filter by semester number, e.g., GET /course?semesterNumber=X
-            // Or if your backend route is structured differently, adjust this endpoint path
             const response = await api.get(`/course/getCourses/${semId}`);
             setCourses(response.data.data.courses || []);
         } catch (err) {
@@ -58,7 +59,7 @@ const Courses = () => {
         e.preventDefault();
         if (!slot) return;
         setScheduleList([...scheduleList, { day, slot }]);
-        setSlot(''); // reset slot input
+        setSlot('');
     };
 
     const handleRemoveSlot = (index) => {
@@ -66,52 +67,78 @@ const Courses = () => {
     };
 
     const handleCreateCourse = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
+        e.preventDefault();
+        setLoading(true);
+        setError(null);
 
-    try {
-        const response = await api.post('/course/create', { // Make sure this matches your backend route
-            courseCode,
-            courseName,
-            faculty,
-            credits: Number(credits),
-            semesterNumber: selectedSemester.semesterNumber,
-            schedule: scheduleList
-        });
+        try {
+            await api.post('/course/create', {
+                courseCode,
+                courseName,
+                faculty,
+                credits: Number(credits),
+                semesterNumber: selectedSemester.semesterNumber,
+                schedule: scheduleList
+            });
 
-        console.log(response);
+            fetchCoursesForSemester(selectedSemester._id);
+            resetForm();
+            setShowModal(false);
 
-        // 1. Refresh courses list
-        fetchCoursesForSemester(selectedSemester._id);
+        } catch (err) {
+            console.log(err.response);
+            setError(err.response?.data?.message || 'Failed to create course');
+        } finally {
+            setLoading(false);
+        }
+    };
 
-        // 2. Reset form fields and close modal ONLY on success
+    const resetForm = () => {
         setCourseCode('');
         setCourseName('');
         setFaculty('');
         setCredits('');
         setScheduleList([]);
-        setShowModal(false);
+        setSlot('');
+        setError(null);
+    };
 
-    } catch (err) {
-        console.log(err.response);
-        setError(err.response?.data?.message || 'Failed to create course');
-        // Notice: We do NOT close the modal here, so the user can fix their input!
-    } finally {
-        setLoading(false);
-    }
-};
+    // Trigger delete confirmation
+    const confirmDelete = (course) => {
+        setCourseToDelete(course);
+        setShowDeleteModal(true);
+    };
 
-    const resetForm = () => {
-    setCourseCode('');
-    setCourseName('');
-    setFaculty('');
-    setCredits('');
-    setScheduleList([]);
-    setSlot('');
-};
+    // Execute the deletion API call
+    const executeDelete = async () => {
+        if (!courseToDelete) return;
+        setLoading(true);
+        setError(null);
+        
+        try {
+            // Adjust this route to match your backend delete endpoint
+            await api.delete(`/course/delete/${courseToDelete._id}`); 
+            
+            // Refresh courses
+            fetchCoursesForSemester(selectedSemester._id);
+            
+            // Close modal
+            setShowDeleteModal(false);
+            setCourseToDelete(null);
+        } catch (err) {
+            console.log(err.response);
+            setError(err.response?.data?.message || 'Failed to delete course');
+        } finally {
+            setLoading(false);
+        }
+    };
 
-    // VIEW A: Select a Semester Block
+    // Navigate to individual course details
+    const goToCourseDetails = (courseCode) => {
+        // Adjust the route path based on your react-router setup
+        navigate(`/courses/${selectedSemester.semesterNumber}/${courseCode}/attendance`); 
+    };
+
     if (!selectedSemester) {
         return (
             <div className="max-w-6xl mx-auto mt-6">
@@ -146,7 +173,6 @@ const Courses = () => {
         );
     }
 
-    // VIEW B: Courses inside the Selected Semester
     return (
         <div className="max-w-5xl mx-auto mt-6">
             <div className="flex items-center justify-between mb-6">
@@ -181,6 +207,7 @@ const Courses = () => {
                             <th className="p-4 border-b">Faculty</th>
                             <th className="p-4 border-b">Credits</th>
                             <th className="p-4 border-b">Schedule</th>
+                            <th className="p-4 border-b text-right">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 text-sm">
@@ -191,10 +218,24 @@ const Courses = () => {
                                 <td className="p-4 text-gray-600">{course.faculty || 'N/A'}</td>
                                 <td className="p-4 text-gray-600">{course.credits}</td>
                                 <td className="p-4 text-gray-500">
-    {Array.isArray(course.schedule) 
-        ? course.schedule.map(s => `${s.day} (${s.slot})`).join(', ') 
-        : (course.schedule || 'Not scheduled')}
-</td>
+                                    {Array.isArray(course.schedule) 
+                                        ? course.schedule.map(s => `${s.day} (${s.slot})`).join(', ') 
+                                        : (course.schedule || 'Not scheduled')}
+                                </td>
+                                <td className="p-4 text-right space-x-3">
+                                    <button 
+                                        onClick={() => goToCourseDetails(course.courseCode)}
+                                        className="text-blue-600 hover:text-blue-800 font-medium"
+                                    >
+                                        View Details
+                                    </button>
+                                    <button 
+                                        onClick={() => confirmDelete(course)}
+                                        className="text-red-600 hover:text-red-800 font-medium"
+                                    >
+                                        Delete
+                                    </button>
+                                </td>
                             </tr>
                         ))}
                     </tbody>
@@ -206,132 +247,156 @@ const Courses = () => {
                 )}
             </div>
 
+            {/* Delete Confirmation Modal */}
+            {showDeleteModal && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+                    <div className="bg-white rounded-lg max-w-sm w-full p-6 shadow-xl">
+                        <h3 className="text-xl font-bold mb-3 text-gray-800">Delete Course</h3>
+                        <p className="text-gray-600 mb-6 text-sm">
+                            Are you sure you want to delete <strong>{courseToDelete?.courseCode}</strong>? This will permanently remove the course and its related data.
+                        </p>
+                        <div className="flex justify-end gap-3">
+                            <button 
+                                onClick={() => { setShowDeleteModal(false); setCourseToDelete(null); }}
+                                className="px-4 py-2 border rounded-md text-gray-600 hover:bg-gray-100 font-semibold text-sm"
+                            >
+                                Cancel
+                            </button>
+                            <button 
+                                onClick={executeDelete}
+                                disabled={loading}
+                                className="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 font-semibold text-sm disabled:bg-red-300"
+                            >
+                                {loading ? 'Deleting...' : 'Confirm Delete'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Add Course Modal */}
             {showModal && (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-        <div className="bg-white rounded-lg max-w-lg w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
-            <h3 className="text-xl font-bold mb-4 text-gray-800">Add Course to Semester {selectedSemester.semesterNumber}</h3>
-            {/* PUT THE ERROR HERE SO IT'S VISIBLE INSIDE THE MODAL */}
-            {error && <div className="mb-4 p-3 bg-red-100 text-red-700 rounded-md text-sm">{error}</div>}
-            <form onSubmit={handleCreateCourse} className="space-y-4">
-                <div>
-                    <label className="block text-sm font-medium text-gray-700">Course Code</label>
-                    <input 
-                        type="text" 
-                        className="w-full mt-1 p-2 border rounded-md focus:ring-2 focus:ring-blue-500 outline-none"
-                        value={courseCode}
-                        onChange={(e) => setCourseCode(e.target.value)}
-                        placeholder="CS101"
-                        required 
-                    />
-                </div>
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+                    <div className="bg-white rounded-lg max-w-lg w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+                        <h3 className="text-xl font-bold mb-4 text-gray-800">Add Course to Semester {selectedSemester.semesterNumber}</h3>
+                        <form onSubmit={handleCreateCourse} className="space-y-4">
+                            {/* ... [Your existing add course form inputs remain exactly the same] ... */}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Course Code</label>
+                                <input 
+                                    type="text" 
+                                    className="w-full mt-1 p-2 border rounded-md focus:ring-2 focus:ring-blue-500 outline-none"
+                                    value={courseCode}
+                                    onChange={(e) => setCourseCode(e.target.value)}
+                                    placeholder="CS101"
+                                    required 
+                                />
+                            </div>
 
-                <div>
-                    <label className="block text-sm font-medium text-gray-700">Course Name</label>
-                    <input 
-                        type="text" 
-                        className="w-full mt-1 p-2 border rounded-md focus:ring-2 focus:ring-blue-500 outline-none"
-                        value={courseName}
-                        onChange={(e) => setCourseName(e.target.value)}
-                        placeholder="Data Structures"
-                        required 
-                    />
-                </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Course Name</label>
+                                <input 
+                                    type="text" 
+                                    className="w-full mt-1 p-2 border rounded-md focus:ring-2 focus:ring-blue-500 outline-none"
+                                    value={courseName}
+                                    onChange={(e) => setCourseName(e.target.value)}
+                                    placeholder="Data Structures"
+                                    required 
+                                />
+                            </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Faculty</label>
-                        <input 
-                            type="text" 
-                            className="w-full mt-1 p-2 border rounded-md focus:ring-2 focus:ring-blue-500 outline-none"
-                            value={faculty}
-                            onChange={(e) => setFaculty(e.target.value)}
-                            placeholder="Dr. Smith"
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700">Credits</label>
-                        <input 
-                            type="number" 
-                            min="1"
-                            max="10"
-                            className="w-full mt-1 p-2 border rounded-md focus:ring-2 focus:ring-blue-500 outline-none"
-                            value={credits}
-                            onChange={(e) => setCredits(e.target.value)}
-                            required 
-                        />
-                    </div>
-                </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Faculty</label>
+                                    <input 
+                                        type="text" 
+                                        className="w-full mt-1 p-2 border rounded-md focus:ring-2 focus:ring-blue-500 outline-none"
+                                        value={faculty}
+                                        onChange={(e) => setFaculty(e.target.value)}
+                                        placeholder="Dr. Smith"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Credits</label>
+                                    <input 
+                                        type="number" 
+                                        min="1"
+                                        max="10"
+                                        className="w-full mt-1 p-2 border rounded-md focus:ring-2 focus:ring-blue-500 outline-none"
+                                        value={credits}
+                                        onChange={(e) => setCredits(e.target.value)}
+                                        required 
+                                    />
+                                </div>
+                            </div>
 
-                {/* Schedule Builder Section */}
-                <div className="border-t pt-4 mt-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Class Schedule Slots</label>
-                    
-                    <div className="flex gap-2 mb-3">
-                        <select 
-                            className="p-2 border rounded-md text-sm bg-white"
-                            value={day}
-                            onChange={(e) => setDay(e.target.value)}
-                        >
-                            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(d => (
-                                <option key={d} value={d}>{d}</option>
-                            ))}
-                        </select>
+                            <div className="border-t pt-4 mt-4">
+                                <label className="block text-sm font-medium text-gray-700 mb-2">Class Schedule Slots</label>
+                                
+                                <div className="flex gap-2 mb-3">
+                                    <select 
+                                        className="p-2 border rounded-md text-sm bg-white"
+                                        value={day}
+                                        onChange={(e) => setDay(e.target.value)}
+                                    >
+                                        {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(d => (
+                                            <option key={d} value={d}>{d}</option>
+                                        ))}
+                                    </select>
 
-                        <input 
-                            type="text" 
-                            className="flex-1 p-2 border rounded-md text-sm"
-                            placeholder="Slot (e.g. I, II, LAB)"
-                            value={slot}
-                            onChange={(e) => setSlot(e.target.value)}
-                        />
+                                    <input 
+                                        type="text" 
+                                        className="flex-1 p-2 border rounded-md text-sm"
+                                        placeholder="Slot (e.g. I, II, LAB)"
+                                        value={slot}
+                                        onChange={(e) => setSlot(e.target.value)}
+                                    />
 
-                        <button 
-                            type="button"
-                            onClick={handleAddSlot}
-                            className="bg-gray-800 text-white px-3 py-2 rounded-md text-sm hover:bg-gray-700"
-                        >
-                            + Add Slot
-                        </button>
-                    </div>
+                                    <button 
+                                        type="button"
+                                        onClick={handleAddSlot}
+                                        className="bg-gray-800 text-white px-3 py-2 rounded-md text-sm hover:bg-gray-700"
+                                    >
+                                        + Add Slot
+                                    </button>
+                                </div>
 
-                    {/* Display Added Slots */}
-                    <div className="flex flex-wrap gap-2 mb-2">
-                        {scheduleList.map((item, index) => (
-                            <span key={index} className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 px-3 py-1 rounded-full text-xs font-medium border border-blue-200">
-                                {item.day}: {item.slot}
+                                <div className="flex flex-wrap gap-2 mb-2">
+                                    {scheduleList.map((item, index) => (
+                                        <span key={index} className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 px-3 py-1 rounded-full text-xs font-medium border border-blue-200">
+                                            {item.day}: {item.slot}
+                                            <button 
+                                                type="button" 
+                                                onClick={() => handleRemoveSlot(index)}
+                                                className="text-red-500 hover:text-red-700 ml-1 font-bold"
+                                            >
+                                                &times;
+                                            </button>
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="flex justify-end gap-3 mt-6 pt-4 border-t">
                                 <button 
-                                    type="button" 
-                                    onClick={() => handleRemoveSlot(index)}
-                                    className="text-red-500 hover:text-red-700 ml-1 font-bold"
+                                    type="button"
+                                    onClick={() => { setShowModal(false); resetForm(); }}
+                                    className="px-4 py-2 border rounded-md text-gray-600 hover:bg-gray-100 font-semibold"
                                 >
-                                    &times;
+                                    Cancel
                                 </button>
-                            </span>
-                        ))}
+                                <button 
+                                    type="submit" 
+                                    disabled={loading}
+                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-semibold disabled:bg-blue-300"
+                                >
+                                    {loading ? 'Saving...' : 'Save Course'}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
-
-                <div className="flex justify-end gap-3 mt-6 pt-4 border-t">
-                    <button 
-                        type="button"
-                        onClick={() => { setShowModal(false); resetForm(); }}
-                        className="px-4 py-2 border rounded-md text-gray-600 hover:bg-gray-100 font-semibold"
-                    >
-                        Cancel
-                    </button>
-                    <button 
-                        type="submit" 
-                        disabled={loading}
-                        className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-semibold disabled:bg-blue-300"
-                    >
-                        {loading ? 'Saving...' : 'Save Course'}
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-)}
+            )}
         </div>
     );
 };

@@ -7,6 +7,7 @@ import Settings from './pages/Settings';
 import Courses from './pages/Courses';
 import Dashboard from './pages/Dashboard';
 import SemesterCalendarPage from './pages/SemesterCalanderPage';
+import CourseAttendanceDetails from './pages/CourseAttendanceDetails';
 // Temporary placeholder pages
 
 function App() {
@@ -23,6 +24,7 @@ function App() {
                         <Route path="/courses" element={<Courses />} />
                         <Route path="/calendar" element={<SemesterCalendarPage />} />
                         <Route path="/settings" element={<Settings />} />
+                        <Route path="/courses/:semesterNumber/:courseCode/attendance" element={<CourseAttendanceDetails />} />
                     </Route>
 
                     {/* Redirect root to dashboard */}

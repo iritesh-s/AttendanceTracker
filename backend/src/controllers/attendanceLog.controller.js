@@ -2,7 +2,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/Apiresponse.js";
 import mongoose from 'mongoose';
-import { Course } from "../models/course.model.js";
+import { Course } from "../models/course.model.js"; 
 import { Semester } from "../models/semester.model.js";
 import { AttendanceLog } from "../models/attendanceLog.model.js";
 

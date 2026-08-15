@@ -145,7 +145,7 @@ const deleteSemester = asyncHandler( async (req,res) => {
 
 const updateSemesterCalendar = asyncHandler(async (req, res) => {
     const { semesterNumber } = req.params;
-    const { holidays, exams } = req.body; 
+    const {startingDate,endingDate, holidays, exams } = req.body; 
     
     // 1. Validate the semester number
     const semNum = Number(semesterNumber);
@@ -163,6 +163,41 @@ const updateSemesterCalendar = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Semester not found.");
     }
 
+    let startTimestamp = Date.parse(startingDate);
+    let endTimestamp = Date.parse(endingDate);
+
+    // Correct logic: If EITHER is NaN, throw an error
+    if (isNaN(startTimestamp) || isNaN(endTimestamp)) {
+        throw new ApiError(400, "Invalid date format provided.");
+    }
+
+    // Declared in the main scope so they can be used below
+    const startDateObject = new Date(startTimestamp);
+    const endDateObject = new Date(endTimestamp);
+
+    // Ensure semester doesn't end before it begins
+    if (startDateObject >= endDateObject) {
+        throw new ApiError(400, "Ending date must be after the starting date.");
+    }
+
+    const conflictingSemester = await Semester.findOne({
+        user: req.user?._id,
+        $or: [
+            { semesterNumber: semNum }, // Check if number already exists
+            {
+                // Check if dates overlap
+                startingDate: { $lte: endDateObject },
+                endingDate: { $gte: startDateObject }
+            }
+        ]
+    });
+
+    if(conflictingSemester.semesterNumber != semester.semesterNumber){
+        throw new ApiError(400, `The new starting date and ending date are conflicting with existing semester number ${conflictingSemester.semesterNumber}`);
+    }
+
+    semester.startingDate = startDateObject;
+    semester.endingDate = endDateObject;
     // 3. Update arrays if provided in the payload
     // We expect the frontend to send the complete modified array.
     if (holidays && Array.isArray(holidays)) {
@@ -170,9 +205,23 @@ const updateSemesterCalendar = asyncHandler(async (req, res) => {
     }
 
     if (exams && Array.isArray(exams)) {
+        for (const exam of exams) {
+            const examStart = Date.parse(exam.startingDate);
+            const examEnd = Date.parse(exam.endingDate);
+
+            if (isNaN(examStart) || isNaN(examEnd)) {
+                throw new ApiError(400, `Invalid date format for exam: ${exam.name}`);
+            }
+
+            if (examStart > examEnd) {
+                throw new ApiError(400, `The starting date cannot be after the ending date for exam: ${exam.name}`);
+            }
+        }
+        
+        // Assign the exams only after all validations pass
         semester.exams = exams;
     }
-
+    
     // 4. Save the updated document
     await semester.save();
 

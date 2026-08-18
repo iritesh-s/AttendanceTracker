@@ -47,6 +47,25 @@ const getAttendanceStatus = asyncHandler(async (req,res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0); 
     const startDate = semester.startingDate;
+    // if(today < startDate){
+    //     return res.status(200).json(
+    //     new ApiResponse(200, {
+    //         percentage: 0,
+    //         liveStats: {
+    //             conducted: 0,
+    //             present: 0,
+    //             absent: 0
+    //         },
+    //         visualizationData: {
+    //             expected: 0,
+    //             cancelled: 0,
+    //             absent: 0,
+    //             extraAdded: 0,
+    //             extraAbsent: 0
+    //         }
+    //     }, "The course has not started yet!.")
+    // );
+    // }
     const holidays = semester.holidays.map((holiday) => (holiday.date));
 
     const exams = [];

@@ -117,7 +117,7 @@ const Courses = () => {
         
         try {
             // Adjust this route to match your backend delete endpoint
-            await api.delete(`/course/delete/${courseToDelete._id}`); 
+            const response = await api.delete(`/course/delete/${courseToDelete._id}`); 
             
             // Refresh courses
             fetchCoursesForSemester(selectedSemester._id);
@@ -126,7 +126,7 @@ const Courses = () => {
             setShowDeleteModal(false);
             setCourseToDelete(null);
         } catch (err) {
-            console.log(err.response);
+            console.log(err.response.data);
             setError(err.response?.data?.message || 'Failed to delete course');
         } finally {
             setLoading(false);

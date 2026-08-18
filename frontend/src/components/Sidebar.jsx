@@ -20,16 +20,27 @@ const Sidebar = () => {
                     <NavLink to="/dashboard" className={navLinkClass}>Dashboard</NavLink>
                     <NavLink to="/courses" className={navLinkClass}>Courses</NavLink>
                     <NavLink to="/calendar" className={navLinkClass}>Calendar</NavLink>
-                    <NavLink to="/settings" className={navLinkClass}>Settings</NavLink>
+                    {/* Renamed from Settings to Semesters */}
+                    <NavLink to="/semesters" className={navLinkClass}>Semesters</NavLink>
                 </nav>
 
-                <div className="flex items-center justify-between border-t pt-4">
-                    <span className="text-sm font-medium text-gray-600">
-                        {user?.name || 'Student'}
-                    </span>
+                {/* Expanded User Details Section */}
+                <div className="border-t pt-4">
+                    <div className="px-2 mb-4">
+                        {/* Changed user?.name to user?.fullName to match your Mongoose schema */}
+                        <p className="text-sm font-bold text-gray-800 truncate">
+                            {user?.fullName || 'Student'}
+                        </p>
+                        <p className="text-xs text-gray-500 font-medium truncate mt-1">
+                            @{user?.username || 'username'}
+                        </p>
+                        <p className="text-xs text-gray-400 truncate">
+                            {user?.email || 'email@example.com'}
+                        </p>
+                    </div>
                     <button 
                         onClick={logout}
-                        className="text-sm text-red-500 font-semibold hover:text-red-700"
+                        className="w-full text-center py-2 text-sm text-red-600 font-semibold hover:bg-red-50 rounded-lg transition-colors"
                     >
                         Logout
                     </button>

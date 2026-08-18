@@ -1,39 +1,50 @@
 import { AttendanceLog } from "../models/attendanceLog.model.js";
-
 function countWeekdaysEfficiently(startDate, endDate, exams, holidays) {
     // 1. Normalize all inputs to midnight to avoid timezone/hour issues
     const start = new Date(startDate);
     start.setHours(0, 0, 0, 0);
     const end = new Date(endDate);
     end.setHours(0, 0, 0, 0);
-    
+
+    // FIX 1: Guard clause. If the start date is after the end date, 
+    // it means the timeframe is invalid (e.g., semester hasn't started yet).
+    // Return 0 for all days to prevent negative math.
+    if (start > end) {
+        return { Sunday: 0, Monday: 0, Tuesday: 0, Wednesday: 0, Thursday: 0, Friday: 0, Saturday: 0 };
+    }
+
     const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    
+
     // ---------------------------------------------------------
     // STEP 1: Calculate total occurrences mathematically (O(1))
     // ---------------------------------------------------------
-    const totalDays = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
+    
+    // FIX 2: Changed Math.floor to Math.round to prevent DST anomalies 
+    // where a day diff of 0.95 (23 hours) gets rounded down to 0 days.
+    const totalDays = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
+    
     const fullWeeks = Math.floor(totalDays / 7);
     const remainingDays = totalDays % 7;
-    
+
     // Initialize counts with full weeks data
     const counts = { Sunday: fullWeeks, Monday: fullWeeks, Tuesday: fullWeeks, Wednesday: fullWeeks, Thursday: fullWeeks, Friday: fullWeeks, Saturday: fullWeeks };
-    
+
     // Distribute the remaining extra days mathematically
     let currentDayIndex = start.getDay();
     for (let i = 0; i < remainingDays; i++) {
         const dayName = dayNames[(currentDayIndex + i) % 7];
         counts[dayName]++;
     }
+
+    const skipDatesArray = [...exams, ...holidays];
     
-    const skipDatesArray = [...exams, ...holidays]
     // ---------------------------------------------------------
     // STEP 2: Loop through skip dates and subtract them (O(S))
     // ---------------------------------------------------------
     skipDatesArray.forEach(date => {
         const skipDate = new Date(date);
         skipDate.setHours(0, 0, 0, 0);
-        
+
         // Double check that the skip date actually falls within the boundaries
         if (skipDate >= start && skipDate <= end) {
             const dayName = dayNames[skipDate.getDay()];
@@ -42,9 +53,54 @@ function countWeekdaysEfficiently(startDate, endDate, exams, holidays) {
             }
         }
     });
-    
+
     return counts;
 }
+// function countWeekdaysEfficiently(startDate, endDate, exams, holidays) {
+//     // 1. Normalize all inputs to midnight to avoid timezone/hour issues
+//     const start = new Date(startDate);
+//     start.setHours(0, 0, 0, 0);
+//     const end = new Date(endDate);
+//     end.setHours(0, 0, 0, 0);
+    
+//     const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    
+//     // ---------------------------------------------------------
+//     // STEP 1: Calculate total occurrences mathematically (O(1))
+//     // ---------------------------------------------------------
+//     const totalDays = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
+//     const fullWeeks = Math.floor(totalDays / 7);
+//     const remainingDays = totalDays % 7;
+    
+//     // Initialize counts with full weeks data
+//     const counts = { Sunday: fullWeeks, Monday: fullWeeks, Tuesday: fullWeeks, Wednesday: fullWeeks, Thursday: fullWeeks, Friday: fullWeeks, Saturday: fullWeeks };
+    
+//     // Distribute the remaining extra days mathematically
+//     let currentDayIndex = start.getDay();
+//     for (let i = 0; i < remainingDays; i++) {
+//         const dayName = dayNames[(currentDayIndex + i) % 7];
+//         counts[dayName]++;
+//     }
+    
+//     const skipDatesArray = [...exams, ...holidays]
+//     // ---------------------------------------------------------
+//     // STEP 2: Loop through skip dates and subtract them (O(S))
+//     // ---------------------------------------------------------
+//     skipDatesArray.forEach(date => {
+//         const skipDate = new Date(date);
+//         skipDate.setHours(0, 0, 0, 0);
+        
+//         // Double check that the skip date actually falls within the boundaries
+//         if (skipDate >= start && skipDate <= end) {
+//             const dayName = dayNames[skipDate.getDay()];
+//             if (counts[dayName] > 0) {
+//                 counts[dayName]--;
+//             }
+//         }
+//     });
+    
+//     return counts;
+// }
 
 function calculateTotalClasses(startDate, endDate, exams, holidays, scheduleArray) {
     // 1. Run the efficient calendar day calculator from before

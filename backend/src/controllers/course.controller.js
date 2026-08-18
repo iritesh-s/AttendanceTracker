@@ -4,6 +4,7 @@ import { ApiResponse } from "../utils/Apiresponse.js";
 import mongoose from 'mongoose';
 import { Course } from "../models/course.model.js";
 import { Semester } from "../models/semester.model.js";
+import { AttendanceLog } from "../models/attendanceLog.model.js";
 
 const createCourse = asyncHandler(async (req,res) => {
     const {courseCode, courseName, faculty, credits, semesterNumber, schedule} = req.body;
@@ -133,7 +134,38 @@ const getCourses = asyncHandler(async (req,res) => {
             },"All Courses fetched successfully!")
             )
 })
+const deleteCourse = asyncHandler( async (req,res) => {
+
+    const {courseId} = req.params;
+
+    const course = await Course.findOne({
+        user: req.user._id, 
+        _id: courseId
+    });
+    
+    if(!course){
+        throw new ApiError(404, `There is no such course registered by you.`);
+    }
+
+    await AttendanceLog.deleteMany({
+        user: req.user._id,
+        course: courseId
+    });
+    
+
+    const deletionResult = await Course.deleteOne({ _id: course._id });
+    
+    if (deletionResult.deletedCount === 0) {
+        throw new ApiError(500, 'Something went wrong while deleting the course in the database.');
+    }
+
+    return res.status(200).json(
+        new ApiResponse(200, {}, `Course ${course.courseCode} and all associated data were deleted successfully.`)
+    );
+
+});
 export{
     createCourse,
-    getCourses
+    getCourses,
+    deleteCourse
 }

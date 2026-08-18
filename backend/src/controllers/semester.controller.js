@@ -105,7 +105,7 @@ const deleteSemester = asyncHandler( async (req,res) => {
         semesterNumber: semNum
     })
     if(!semester){
-        throw new ApiError(400, `There is no semester number ${semNum} rgistered by you.`);
+        throw new ApiError(400, `There is no semester number ${semNum} registered by you.`);
     }
 
    // 1. Find all courses tied to this semester (fetching ONLY their IDs for performance)

@@ -4,7 +4,8 @@ import { ApiResponse } from "../utils/Apiresponse.js";
 import { User } from "../models/user.model.js";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-
+import { oauth2Client } from "../utils/googleConfig.js";
+import axios from 'axios';
 
 const generateAccessAndRefreshTokens = async function (userId) {
   try {
@@ -67,6 +68,16 @@ const registerUser = asyncHandler(async (req, res) => {
     username: username.toLowerCase(),
   });
 
+  //get the tokens
+  const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(
+    user._id
+  );
+  //setting the cookies and returning the response
+  const options = {
+    httpOnly: true,
+    secure: true,
+  };
+
   //remove password and refresh token field from response
   const createdUser = await User.findById(user._id).select(
     "-password -refreshToken" //here we write the fields that we dont need
@@ -80,19 +91,26 @@ const registerUser = asyncHandler(async (req, res) => {
 
   //return response
   return res
+    .cookie("accessToken", accessToken, options)
+    .cookie("refreshToken", refreshToken, options)
     .status(201)
-    .json(new ApiResponse(200, createdUser, "User registered successfully!"));
+    .json(new ApiResponse(200, {
+          user: createdUser,
+          accessToken,
+          refreshToken,
+        }, "User registered successfully!"));
 });
 
 const loginUser = asyncHandler(async (req, res) => {
   //get the data from the user
-  const { email, username, password } = req.body;
+  const { identifier, password } = req.body;
 
   //validate the data - not empty
-  if (!username && !email) {
+  if (!identifier) {
     throw new ApiError(400, "Enter either email or username to login!");
   }
-
+  const username = identifier;
+  const email = identifier;
   //find the user based on either the username or email
   const user = await User.findOne({
     $or: [{ username }, { email }],
@@ -244,11 +262,58 @@ const getCurrentUser = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, req.user, "Current User fetched!"));
 });
 
+const googleLogin = asyncHandler(async (req,res) => {
+  const {code} = req.query;
+  const googleResponse = await oauth2Client.getToken(code);
+  oauth2Client.setCredentials(googleResponse.tokens);
+
+  const userRes = await axios.get(
+    `https://www.googleapis.com/oauth2/v1/userinfo?alt=json&access_token=${googleResponse.tokens.access_token}`
+  );
+
+  const {email, name} = userRes.data;
+
+  let user = await User.findOne({email});
+
+  if(!user){
+    user = await User.create({
+      fullName: name,email
+    })
+  }
+  //get the tokens
+  const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(
+    user._id
+  );
+  //setting the cookies and returning the response
+  const options = {
+    httpOnly: true,
+
+    secure: process.env.NODE_ENV === "production", 
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  };
+
+  //remove password and refresh token field from response
+  const createdUser = await User.findById(user._id).select(
+    "-password -refreshToken" //here we write the fields that we dont need
+  );
+
+  return res
+    .cookie("accessToken", accessToken, options)
+    .cookie("refreshToken", refreshToken, options)
+    .status(201)
+    .json(new ApiResponse(200, {
+          user: createdUser,
+          accessToken,
+          refreshToken,
+        }, "User registered successfully!"));
+
+})
 export {
   refreshAccessToken,
   registerUser,
   getCurrentUser,
   loginUser,
   logoutUser,
-  changeCurrentUserPassword
+  changeCurrentUserPassword,
+  googleLogin
 }

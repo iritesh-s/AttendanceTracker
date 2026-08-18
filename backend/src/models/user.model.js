@@ -6,7 +6,6 @@ const userSchema = Schema(
   {
     username: {
       type: String,
-      required: true,
       unique: true,
       lowercase: true, 
       trim: true,
@@ -23,7 +22,13 @@ const userSchema = Schema(
 
     fullName: { type: String, required: true, trim: true, index: true },
 
-    password: { type: String, required:[ true , 'Password is required!' ]},
+    password: { type: String},
+
+    isVerified: {type: Boolean, default: false},
+
+    otp: {type: String},
+
+    otpExpire: {type: Date},
 
     refreshToken: { type: String},
     
